@@ -2,26 +2,47 @@ import json
 import os
 from collections import defaultdict
 
-source_path = "source/digital-khatt-v2.json"
-source_name = os.path.splitext(os.path.basename(source_path))[0]
-output_dir = os.path.join("output", source_name)
+sources = {
+    "text_digital_khatt": "source/digital-khatt-v2.json",
+    "text_qpc_hafs": "source/qpc-hafs-word-by-word.json",
+}
+output_dir = "output"
 os.makedirs(output_dir, exist_ok=True)
 
-with open(source_path, encoding="utf-8") as f:
-    data = json.load(f)
+# Load every source file, keyed by location
+loaded = {}
+for field, path in sources.items():
+    with open(path, encoding="utf-8") as f:
+        loaded[field] = json.load(f)
 
-# Group words by surah -> ayah -> word (sorted)
-surahs: dict[int, dict[int, list]] = defaultdict(lambda: defaultdict(list))
+# Group words by surah -> ayah -> word, merging the text from each source
+surahs: dict[int, dict[int, dict[int, dict]]] = defaultdict(
+    lambda: defaultdict(dict)
+)
 
-for word in data.values():
-    surah = int(word["surah"])
-    ayah = int(word["ayah"])
-    surahs[surah][ayah].append(word)
+# Use the first source as the base for the location set and metadata
+base_field = next(iter(sources))
+for location, base_word in loaded[base_field].items():
+    surah = int(base_word["surah"])
+    ayah = int(base_word["ayah"])
+    word_num = int(base_word["word"])
+
+    word = {
+        "id": base_word["id"],
+        "surah": base_word["surah"],
+        "ayah": base_word["ayah"],
+        "word": base_word["word"],
+    }
+    for field in sources:
+        src_word = loaded[field].get(location)
+        word[field] = src_word["text"] if src_word else None
+
+    surahs[surah][ayah][word_num] = word
 
 for surah_num, ayahs in surahs.items():
     result = []
     for ayah_num in sorted(ayahs.keys()):
-        words = sorted(ayahs[ayah_num], key=lambda w: int(w["word"]))
+        words = [ayahs[ayah_num][w] for w in sorted(ayahs[ayah_num].keys())]
         result.append(words)
 
     filename = f"{surah_num:03d}.json"
